@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RAT (Form B) & DAT Creativity Battery</title>
+  <script src="https://unpkg.com/jspsych@7.3.4"></script>
+  <script src="https://unpkg.com/@jspsych/plugin-html-button-response@1.1.3"></script>
+  <script src="https://unpkg.com/@jspsych/plugin-survey-text@1.1.3"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <link href="https://unpkg.com/jspsych@7.3.4/css/jspsych.css" rel="stylesheet" type="text/css" />
+  <style>
+    body {
+      background-color: #ffffff;
+      color: #111111;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+    .jspsych-content {
+      max-width: 760px;
+      line-height: 1.5;
+    }
+    .cue-row {
+      font-size: 2rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      margin: 24px 0;
+    }
+    .timer-bar {
+      font-size: 1rem;
+      font-weight: 600;
+      color: #b91c1c;
+      margin-bottom: 10px;
+    }
+    .status-err {
+      color: #b91c1c;
+      font-family: monospace;
+      font-size: 0.9rem;
+      white-space: pre-wrap;
+      margin-top: 8px;
+    }
+    input[type="text"], textarea {
+      font-size: 1.15rem;
+      padding: 10px 14px;
+      border: 2px solid #222;
+      border-radius: 6px;
+      width: 100%;
+      max-width: 460px;
+      box-sizing: border-box;
+    }
+    textarea {
+      max-width: 540px;
+      height: 240px;
+      line-height: 1.4;
+    }
+  </style>
+</head>
+<body>
+  <script>
+    // --- 1. Supabase & Study Configuration ---
+    const SUPABASE_URL = "https://mngawewpaqmuejyxwgcf.supabase.co";
+    const SUPABASE_ANON_KEY = "sb_publishable_w3yRJl3EPbPkjX4ZcQf6gA_LJB0JDts";
+
+    const PARTICIPANTS_TABLE = "creativity_participants";
+    const RAT_TABLE = "creativity_rat_trials";
+    const DAT_TABLE = "creativity_dat_trials";
+
+    const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    const urlParams = new URLSearchParams(window.location.search);
+    const defaultPid = urlParams.get("participant_id") || "";
+    const defaultSession = urlParams.get("session") || "02";
+    const sessionUuid =
+      window.crypto && typeof window.crypto.randomUUID === "function"
+        ? window.crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+
+    const RAT_MAX_MS = 15000;
+    const DAT_MAX_MS = 60000;
+    const DAT_NUM_WORDS = 10;
+
+    // --- 2. Stimuli: Practice + Form B (15 items from Bowden & Jung-Beeman, 2003) ---
+    const PRACTICE_ITEMS = [
+      { cue1: "ROOM", cue2: "BLOOD", cue3: "SALTS", answers: ["BATH"] },
+      { cue1: "TIME", cue2: "HAIR", cue3: "STRETCH", answers: ["LONG"] },
+    ];
+
+    const FORM_B_ITEMS = [
+      // Easy (15s solved: 75% - 82%, clear gap above Medium)
+      { item_id: "B01", cue1: "SHOW", cue2: "LIFE", cue3: "ROW", answers: ["BOAT"], difficulty: "easy", norm_15s_pct: 82, norm_15s_rt_sec: 5.67 },
+      { item_id: "B02", cue1: "DUCK", cue2: "FOLD", cue3: "DOLLAR", answers: ["BILL"], difficulty: "easy", norm_15s_pct: 80, norm_15s_rt_sec: 6.05 },
+      { item_id: "B03", cue1: "ROCKING", cue2: "WHEEL", cue3: "HIGH", answers: ["CHAIR"], difficulty: "easy", norm_15s_pct: 80, norm_15s_rt_sec: 4.98 },
+      { item_id: "B04", cue1: "FOUNTAIN", cue2: "BAKING", cue3: "POP", answers: ["SODA"], difficulty: "easy", norm_15s_pct: 78, norm_15s_rt_sec: 6.01 },
+      { item_id: "B05", cue1: "AID", cue2: "RUBBER", cue3: "WAGON", answers: ["BAND"], difficulty: "easy", norm_15s_pct: 75, norm_15s_rt_sec: 5.41 },
+      // Medium (15s solved: 53% - 66%)
+      { item_id: "B06", cue1: "CANE", cue2: "DADDY", cue3: "PLUM", answers: ["SUGAR"], difficulty: "medium", norm_15s_pct: 66, norm_15s_rt_sec: 6.14 },
+      { item_id: "B07", cue1: "DREAM", cue2: "BREAK", cue3: "LIGHT", answers: ["DAY"], difficulty: "medium", norm_15s_pct: 64, norm_15s_rt_sec: 5.35 },
+      { item_id: "B08", cue1: "FISH", cue2: "MINE", cue3: "RUSH", answers: ["GOLD"], difficulty: "medium", norm_15s_pct: 63, norm_15s_rt_sec: 6.48 },
+      { item_id: "B09", cue1: "POLITICAL", cue2: "SURPRISE", cue3: "LINE", answers: ["PARTY"], difficulty: "medium", norm_15s_pct: 61, norm_15s_rt_sec: 7.84 },
+      { item_id: "B10", cue1: "PIECE", cue2: "MIND", cue3: "DATING", answers: ["GAME"], difficulty: "medium", norm_15s_pct: 53, norm_15s_rt_sec: 7.83 },
+      // Hard (15s solved: 18% - 46%, clear gap below Medium)
+      { item_id: "B11", cue1: "FUR", cue2: "RACK", cue3: "TAIL", answers: ["COAT"], difficulty: "hard", norm_15s_pct: 46, norm_15s_rt_sec: 7.89 },
+      { item_id: "B12", cue1: "DUST", cue2: "CEREAL", cue3: "FISH", answers: ["BOWL"], difficulty: "hard", norm_15s_pct: 41, norm_15s_rt_sec: 6.39 },
+      { item_id: "B13", cue1: "NUCLEAR", cue2: "FEUD", cue3: "ALBUM", answers: ["FAMILY"], difficulty: "hard", norm_15s_pct: 37, norm_15s_rt_sec: 8.29 },
+      { item_id: "B14", cue1: "SANDWICH", cue2: "HOUSE", cue3: "GOLF", answers: ["CLUB"], difficulty: "hard", norm_15s_pct: 36, norm_15s_rt_sec: 7.01 },
+      { item_id: "B15", cue1: "TEST", cue2: "RUNNER", cue3: "MAP", answers: ["ROAD"], difficulty: "hard", norm_15s_pct: 18, norm_15s_rt_sec: 8.98 },
+    ];
+
+    function normalizeToken(word) {
+      return (word || "").trim().toUpperCase().replace(/[^A-Z]/g, "");
+    }
+
+    function shuffleArray(arr) {
+      const copy = arr.slice();
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy;
+    }
+
+    // --- 3. State & Supabase Upload Helpers ---
+    let participantId = defaultPid || "P01";
+    let sessionId = defaultSession;
+    let experimentStartedAt = null;
+    const ratRows = [];
+    let datRow = null;
+    let savePromise = null;
+
+    function buildParticipantPayload() {
+      return {
+        session_uuid: sessionUuid,
+        experiment_started_at: experimentStartedAt,
+        participant_id: participantId,
+        session_code: sessionId,
+        form: "FormB",
+      };
+    }
+
+    function buildRatPayload() {
+      return ratRows.map((r) => ({
+        session_uuid: sessionUuid,
+        participant_id: participantId,
+        session_code: sessionId,
+        form: "FormB",
+        trial: Number(r.trial),
+        item_id: r.item_id,
+        difficulty: r.difficulty || null,
+        cues: r.cues || null,
+        response: r.response || "",
+        response_norm: r.response_norm || "",
+        correct: Number(r.correct),
+        rt_sec: Number(r.rt_sec),
+      }));
+    }
+
+    function buildDatPayload() {
+      const d = datRow || {
+        num_target_words: DAT_NUM_WORDS,
+        num_words_entered: 0,
+        dat_words: "",
+        response_raw: "",
+        rt_sec: DAT_MAX_MS / 1000,
+        dat_score: null,
+      };
+      return {
+        session_uuid: sessionUuid,
+        participant_id: participantId,
+        session_code: sessionId,
+        form: "FormB",
+        num_target_words: Number(d.num_target_words),
+        num_words_entered: Number(d.num_words_entered),
+        dat_words: d.dat_words || "",
+        response_raw: d.response_raw || "",
+        rt_sec: Number(d.rt_sec),
+        dat_score: d.dat_score,
+      };
+    }
+
+    async function saveToSupabase() {
+      const { error: pErr } = await supabaseClient
+        .from(PARTICIPANTS_TABLE)
+        .insert([buildParticipantPayload()]);
+      if (pErr) {
+        throw new Error(`[participants] ${pErr.message} (code: ${pErr.code || "unknown"})`);
+      }
+
+      const ratPayload = buildRatPayload();
+      const datPayload = [buildDatPayload()];
+
+      const [ratRes, datRes] = await Promise.all([
+        supabaseClient.from(RAT_TABLE).insert(ratPayload),
+        supabaseClient.from(DAT_TABLE).insert(datPayload),
+      ]);
+
+      if (ratRes.error) {
+        throw new Error(`[rat_trials] ${ratRes.error.message} (code: ${ratRes.error.code || "unknown"})`);
+      }
+      if (datRes.error) {
+        throw new Error(`[dat_trials] ${datRes.error.message} (code: ${datRes.error.code || "unknown"})`);
+      }
+    }
+
+    // --- 4. Timeline ---
+    const jsPsych = initJsPsych();
+    const timeline = [];
+
+    if (!defaultPid) {
+      timeline.push({
+        type: jsPsychSurveyText,
+        preamble: "<h2>Creativity Assessment Battery (Post-Test)</h2>",
+        questions: [
+          { prompt: "Participant ID:", name: "pid", required: true, placeholder: "e.g., P01" },
+          { prompt: "Session:", name: "session", required: true, value: defaultSession },
+        ],
+        button_label: "Continue",
+        on_finish: function (data) {
+          participantId = (data.response.pid || "P01").trim();
+          sessionId = (data.response.session || "02").trim();
+        },
+      });
+    }
+
+    timeline.push({
+      type: jsPsychHtmlButtonResponse,
+      stimulus: `
+        <h2>Compound Remote Associates Test (Form B)</h2>
+        <p>You will see three cue words. Type <strong>ONE word</strong> that forms a common compound word or two-word phrase with all three cues.</p>
+        <p><strong>Example:</strong> PINE &nbsp;•&nbsp; CRAB &nbsp;•&nbsp; SAUCE &rarr; <strong>APPLE</strong><br/>
+        (<em>pineapple, crabapple, applesauce</em>)</p>
+        <p>You have <strong>15 seconds</strong> per item. Press <strong>Enter</strong> or click Submit.</p>
+      `,
+      choices: ["Start 2 Practice Items"],
+    });
+
+    PRACTICE_ITEMS.forEach((pItem, idx) => {
+      let timerInterval = null;
+      timeline.push({
+        type: jsPsychSurveyText,
+        preamble: `
+          <div class="timer-bar" id="p-timer">Time left: 15.0s</div>
+          <div>Practice ${idx + 1} of ${PRACTICE_ITEMS.length} (unscored)</div>
+          <div class="cue-row">${pItem.cue1} &nbsp;•&nbsp; ${pItem.cue2} &nbsp;•&nbsp; ${pItem.cue3}</div>
+        `,
+        questions: [{ prompt: "", name: "ans", placeholder: "Type connecting word..." }],
+        button_label: "Submit",
+        trial_duration: RAT_MAX_MS,
+        on_load: function () {
+          const inputEl = document.querySelector('input[type="text"]');
+          if (inputEl) inputEl.focus();
+          const start = performance.now();
+          timerInterval = setInterval(() => {
+            const left = Math.max(0, (RAT_MAX_MS - (performance.now() - start)) / 1000);
+            const el = document.getElementById("p-timer");
+            if (el) el.textContent = `Time left: ${left.toFixed(1)}s`;
+          }, 100);
+        },
+        on_finish: function (data) {
+          clearInterval(timerInterval);
+          const raw = data.response && data.response.ans ? data.response.ans : "";
+          const norm = normalizeToken(raw);
+          data.practice_correct = pItem.answers.map(normalizeToken).includes(norm);
+          data.practice_answer = pItem.answers[0];
+          data.cues = `${pItem.cue1} / ${pItem.cue2} / ${pItem.cue3}`;
+        },
+      });
+
+      timeline.push({
+        type: jsPsychHtmlButtonResponse,
+        stimulus: function () {
+          const last = jsPsych.data.get().last(1).values()[0];
+          if (last.practice_correct) {
+            return `<p><strong>Correct!</strong> The connecting word is <strong>${last.practice_answer}</strong>.</p>`;
+          }
+          return `<p>The connecting word for <strong>${last.cues}</strong> is <strong>${last.practice_answer}</strong>.</p>`;
+        },
+        choices: ["Continue"],
+      });
+    });
+
+    timeline.push({
+      type: jsPsychHtmlButtonResponse,
+      stimulus: `
+        <h3>Practice Complete</h3>
+        <p>The <strong>${FORM_B_ITEMS.length} scored items</strong> will now begin.<br/>Please do not use external aids or search tools.</p>
+      `,
+      choices: ["Begin Scored Test"],
+    });
+
+    const randomizedFormB = shuffleArray(FORM_B_ITEMS);
+
+    randomizedFormB.forEach((item, idx) => {
+      let timerInterval = null;
+      timeline.push({
+        type: jsPsychSurveyText,
+        preamble: `
+          <div class="timer-bar" id="rat-timer">Time left: 15.0s</div>
+          <div>Item ${idx + 1} of ${randomizedFormB.length}</div>
+          <div class="cue-row">${item.cue1} &nbsp;•&nbsp; ${item.cue2} &nbsp;•&nbsp; ${item.cue3}</div>
+        `,
+        questions: [{ prompt: "", name: "ans", placeholder: "Type connecting word..." }],
+        button_label: "Submit",
+        trial_duration: RAT_MAX_MS,
+        on_load: function () {
+          const inputEl = document.querySelector('input[type="text"]');
+          if (inputEl) inputEl.focus();
+          const start = performance.now();
+          timerInterval = setInterval(() => {
+            const left = Math.max(0, (RAT_MAX_MS - (performance.now() - start)) / 1000);
+            const el = document.getElementById("rat-timer");
+            if (el) el.textContent = `Time left: ${left.toFixed(1)}s`;
+          }, 100);
+        },
+        on_finish: function (data) {
+          clearInterval(timerInterval);
+          const submitted = data.response && data.response.ans ? data.response.ans.trim() : "";
+          const normResp = normalizeToken(submitted);
+          const accepted = item.answers.map(normalizeToken);
+          const isCorrect = normResp.length > 0 && accepted.includes(normResp) ? 1 : 0;
+          const rtSec = data.rt !== null ? Number((data.rt / 1000).toFixed(4)) : RAT_MAX_MS / 1000;
+
+          ratRows.push({
+            trial: idx + 1,
+            item_id: item.item_id,
+            difficulty: item.difficulty,
+            cues: `${item.cue1}|${item.cue2}|${item.cue3}`,
+            response: submitted,
+            response_norm: normResp,
+            correct: isCorrect,
+            rt_sec: rtSec,
+          });
+        },
+      });
+    });
+
+    timeline.push({
+      type: jsPsychHtmlButtonResponse,
+      stimulus: `
+        <h2>Divergent Association Task (DAT)</h2>
+        <p>Enter <strong>${DAT_NUM_WORDS} words</strong> that are as <strong>UNRELATED</strong> to each other as possible in all meanings and uses.</p>
+        <ul style="text-align:left; max-width:520px; margin: 12px auto;">
+          <li>Use single words (preferably nouns).</li>
+          <li>Avoid proper nouns, numbers, or multi-word phrases.</li>
+          <li>Separate words with new lines, spaces, or commas.</li>
+        </ul>
+        <p>Time limit: <strong>60 seconds</strong>.</p>
+      `,
+      choices: ["Start DAT"],
+    });
+
+    let datTimerInterval = null;
+    timeline.push({
+      type: jsPsychSurveyText,
+      preamble: `
+        <div class="timer-bar" id="dat-timer">Time left: 60.0s</div>
+        <p><strong>Enter ${DAT_NUM_WORDS} unrelated words:</strong></p>
+      `,
+      questions: [
+        {
+          prompt: "",
+          name: "dat_text",
+          rows: 10,
+          columns: 40,
+          placeholder: "word1\nword2\nword3...",
+        },
+      ],
+      button_label: "Submit Words",
+      trial_duration: DAT_MAX_MS,
+      on_load: function () {
+        const area = document.querySelector("textarea");
+        if (area) area.focus();
+        const start = performance.now();
+        datTimerInterval = setInterval(() => {
+          const left = Math.max(0, (DAT_MAX_MS - (performance.now() - start)) / 1000);
+          const el = document.getElementById("dat-timer");
+          if (el) el.textContent = `Time left: ${left.toFixed(1)}s`;
+        }, 100);
+      },
+      on_finish: function (data) {
+        clearInterval(datTimerInterval);
+        const rawText = data.response && data.response.dat_text ? data.response.dat_text.trim() : "";
+        const rtSec = data.rt !== null ? Number((data.rt / 1000).toFixed(4)) : DAT_MAX_MS / 1000;
+        const tokens = rawText.split(/[\n,;\s]+/).filter(Boolean);
+
+        datRow = {
+          num_target_words: DAT_NUM_WORDS,
+          num_words_entered: tokens.length,
+          dat_words: tokens.join("; "),
+          response_raw: rawText,
+          rt_sec: rtSec,
+          dat_score: null,
+        };
+
+        savePromise = saveToSupabase();
+      },
+    });
+
+    timeline.push({
+      type: jsPsychHtmlButtonResponse,
+      stimulus: `
+        <h2>Assessment Complete</h2>
+        <p>Thank you for participating.</p>
+        <p id="upload-status-msg">Saving your responses to the database...</p>
+        <div id="upload-error-detail" class="status-err"></div>
+      `,
+      choices: ["Finish"],
+      on_load: async function () {
+        const statusEl = document.getElementById("upload-status-msg");
+        const errEl = document.getElementById("upload-error-detail");
+
+        try {
+          if (!savePromise) {
+            savePromise = saveToSupabase();
+          }
+          await savePromise;
+          if (statusEl) {
+            statusEl.textContent =
+              "Your responses have been saved across the participant, RAT, and DAT tables.";
+          }
+        } catch (err) {
+          console.error("Supabase split-table insert failed:", err);
+          downloadBackupCsv();
+          if (statusEl) {
+            statusEl.textContent =
+              "Database save failed; a local CSV backup has been downloaded instead.";
+          }
+          if (errEl) {
+            errEl.textContent = err && err.message ? err.message : String(err);
+          }
+        }
+      },
+    });
+
+    function downloadBackupCsv() {
+      const p = buildParticipantPayload();
+      const rows = [
+        ...buildRatPayload().map((r) => ({ ...r, experiment_started_at: p.experiment_started_at, task: "RAT" })),
+        { ...buildDatPayload(), experiment_started_at: p.experiment_started_at, task: "DAT", trial: 1, item_id: "DAT" },
+      ];
+      const headers = [
+        "session_uuid", "experiment_started_at", "participant_id", "session_code",
+        "form", "task", "trial", "item_id", "difficulty", "cues", "response",
+        "response_norm", "correct", "rt_sec", "num_words_entered", "dat_words", "dat_score",
+      ];
+      const escapeCell = (val) => `"${String(val ?? "").replace(/"/g, '""')}"`;
+      const lines = [headers.join(",")];
+      rows.forEach((row) => {
+        lines.push(headers.map((h) => escapeCell(row[h])).join(","));
+      });
+      const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const ts = new Date().toISOString().replace(/[:.]/g, "-");
+      a.href = url;
+      a.download = `${participantId}_ses${sessionId}_FormB_${ts}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    experimentStartedAt = new Date().toISOString();
+    jsPsych.run(timeline);
+  </script>
+</body>
+</html>
