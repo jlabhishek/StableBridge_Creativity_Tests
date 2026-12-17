@@ -242,6 +242,28 @@
         .replace(/'/g, "&#39;");
     }
 
+    function triggerCsvDownload(filename, rows) {
+      const headers = [
+        "session_uuid", "experiment_started_at", "participant_id", "session_code",
+        "form", "task", "trial", "item_id", "difficulty", "cues", "response",
+        "response_norm", "correct", "rt_sec", "num_words_entered", "dat_words", "dat_score",
+      ];
+      const escapeCell = (val) => `"${String(val ?? "").replace(/"/g, '""')}"`;
+      const lines = [headers.join(",")];
+      rows.forEach((row) => {
+        lines.push(headers.map((h) => escapeCell(row[h])).join(","));
+      });
+      const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
     const urlParams = new URLSearchParams(window.location.search);
     const urlPid = (urlParams.get("participant_id") || "").trim();
     const urlSession = (urlParams.get("session") || "").trim();
@@ -326,6 +348,7 @@
         errorDetailText = "",
         runUpload = false,
         saveFn = null,
+        onFailureBackup = null,
         onUploadDone = null,
       } = opts;
 
@@ -373,7 +396,7 @@
           .catch((err) => {
             const msg = err && err.message ? err.message : String(err);
             console.error("Supabase split-table insert failed:", err);
-            downloadBackupCsv();
+            if (typeof onFailureBackup === "function") onFailureBackup();
             if (statusEl) {
               statusEl.textContent =
                 "Database save failed; a local CSV backup has been downloaded instead.";
@@ -492,26 +515,8 @@
           ...buildRatPayload().map((r) => ({ ...r, experiment_started_at: p.experiment_started_at, task: "RAT" })),
           { ...buildDatPayload(), experiment_started_at: p.experiment_started_at, task: "DAT", trial: 1, item_id: "DAT" },
         ];
-        const headers = [
-          "session_uuid", "experiment_started_at", "participant_id", "session_code",
-          "form", "task", "trial", "item_id", "difficulty", "cues", "response",
-          "response_norm", "correct", "rt_sec", "num_words_entered", "dat_words", "dat_score",
-        ];
-        const escapeCell = (val) => `"${String(val ?? "").replace(/"/g, '""')}"`;
-        const lines = [headers.join(",")];
-        rows.forEach((row) => {
-          lines.push(headers.map((h) => escapeCell(row[h])).join(","));
-        });
-        const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
         const ts = new Date().toISOString().replace(/[:.]/g, "-");
-        a.href = url;
-        a.download = `${participantId}_ses${sessionId}_${FORM_NAME}_${ts}.csv`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
+        triggerCsvDownload(`${participantId}_ses${sessionId}_${FORM_NAME}_${ts}.csv`, rows);
       }
 
       // --- 4. Timeline: DAT (First) -> RAT (Second) -> Completion Screen ---
@@ -532,6 +537,7 @@
             initialStatusText: "Saving your responses to the database...",
             runUpload: true,
             saveFn: saveToSupabaseOnce,
+            onFailureBackup: downloadBackupCsv,
             onUploadDone: (ok, errMsg) => {
               markCompletedRecord(participantId, FORM_NAME, {
                 completed_at: new Date().toISOString(),
